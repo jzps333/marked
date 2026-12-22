@@ -225,7 +225,9 @@ function skipNestedMarkers(line: string, hr: RegExp, rules: Rules) {
  * alone can't tell. Code spans bind tighter than brackets, and a backtick run
  * opens one only when a run of the same length follows, which the label regex
  * cannot check. `src` is the regex match, so the work stays within what the
- * regex already read; a run with no closer in it may close after it.
+ * regex already read; a run with no closer in it may close after it. Html,
+ * autolinks and the tail of a nested link can hold literal backticks and
+ * brackets, so a possible start of one can't tell either.
  */
 function findLinkTextEnd(src: string, start: number): number {
   let depth = 0;
@@ -246,10 +248,13 @@ function findLinkTextEnd(src: string, start: number): number {
       }
       if (next === -1) return -1;
       i = next + length - 1;
+    } else if (char === '<') {
+      return -1;
     } else if (char === '[') {
       depth++;
     } else if (char === ']') {
       if (depth === 0) return i;
+      if (src[i + 1] === '(' || src[i + 1] === '[') return -1;
       depth--;
     }
   }
@@ -1232,10 +1237,11 @@ export class _Tokenizer<ParserOutput = string, RendererOutput = string> {
     let cap: string[] | null = this.rules.inline.link.exec(src);
     if (cap) {
       const labelStart = cap[0].charAt(0) === '!' ? 2 : 1;
-      if (!this.options.pedantic && cap[1].includes('`')) {
+      if (!this.options.pedantic && cap[1].includes('`') && !this.options.extensions?.inline?.length) {
         // The label regex can pair backtick runs of different lengths, so let
         // the code spans inside the match decide where the link text ends.
-        // When the match can't tell (-1), keep the regex result.
+        // When the match can't tell (-1), keep the regex result. An inline
+        // extension may read backticks its own way, so keep it then too.
         const labelEnd = findLinkTextEnd(cap[0], labelStart);
         if (labelEnd !== -1 && labelEnd !== labelStart + cap[1].length) {
           const tail = this.rules.inline.linkTail.exec(src.slice(labelEnd));
